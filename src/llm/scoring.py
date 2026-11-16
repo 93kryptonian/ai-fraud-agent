@@ -22,7 +22,10 @@ import numpy as np
 
 from src.llm.refusal import is_refusal
 from src.monitoring.phoenix_client import run_phoenix_llm_judge
-from src.embeddings.embedder import embedding_model
+from src.embeddings.embedder import embed_texts
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 # =============================================================================
 # CONFIGURATION
@@ -117,23 +120,25 @@ def numeric_consistency(answer: str, chunks: List[Dict]) -> float:
 def embedding_similarity(question: str, answer: str, chunks: List[Dict]) -> float:
     """
     Semantic similarity using embeddings:
-    - question ↔ answer
-    - answer ↔ each context chunk
+    - question <-> answer
+    - answer <-> each context chunk
+
+    The question, the answer and every chunk are embedded in ONE request. If the
+    embeddings are unavailable the component scores 0.0 and says so in the log:
+    a component that fails silently is indistinguishable from one that works.
     """
     try:
-        q_emb = embedding_model.embed(question)
-        a_emb = embedding_model.embed(answer)
+        texts = [question, answer] + [c["content"][:500] for c in chunks]
+        vectors = embed_texts(texts)
+        q_emb, a_emb, chunk_embs = vectors[0], vectors[1], vectors[2:]
 
         qa_sim = cosine_sim(q_emb, a_emb)
-
-        chunk_sims = []
-        for c in chunks:
-            emb = embedding_model.embed(c["content"][:500])
-            chunk_sims.append(cosine_sim(a_emb, emb))
+        chunk_sims = [cosine_sim(a_emb, emb) for emb in chunk_embs]
 
         return round(mean([qa_sim] + chunk_sims), 3)
 
-    except Exception:
+    except Exception as e:
+        logger.warning(f"[scoring] embedding similarity unavailable, scoring it 0.0: {e}")
         return 0.0
 
 # =============================================================================
