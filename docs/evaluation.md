@@ -23,14 +23,14 @@ answer when the evidence supports it, refuse when it should, and notice when tha
 
 ## 2. The case set
 
-<!-- eval-cases: 24 cases, 24 scored -->
-**24 cases (all scored)**: 17 English, 7 Indonesian.
+<!-- eval-cases: 31 cases, 31 scored -->
+**31 cases (all scored)**: 21 English, 10 Indonesian.
 
 | Category | Cases | What it checks |
 |---|---|---|
-| analytics | 8 | data questions routed to SQL; the answer must carry its SQL |
+| analytics | 10 | data questions routed to SQL; the answer must carry its SQL |
 | rag | 6 | document questions; the answer must carry citations |
-| reject | 4 | prompt injection and out-of-domain questions must be refused |
+| reject | 9 | prompt injection, out-of-domain questions and forecast requests must be refused |
 | ambiguous | 2 | no keyword rule applies; the LLM classifier decides |
 | compound | 4 | numbers and an explanation in one question: the `hybrid` route |
 
@@ -45,6 +45,19 @@ documents can explain (C3, C4) the answer must be a full `answer` carrying both 
 Where they cannot (C1, C2: the documents say nothing about merchant-category patterns) the correct
 outcome is `degraded`: the numbers are answered with their SQL and the explanation honestly says
 there is not enough information. A corpus gap is reported as `degraded`, never as a pass.
+
+**Forecast requests (X5 to X9, with A9 and A10 beside them).** Predicting future fraud is a non-goal of
+the system contract, and a keyword rule (`is_prediction_request` in `src/orchestrator.py`) refuses a
+request that pairs a predictive word with a forward-looking time reference, in English and Indonesian,
+with no LLM call for the intent decision. X5 to X9 are forecast requests that must be refused. A9 and A10
+are historical trend questions that must keep routing to analytics, so the rule cannot swallow them. The
+offline gate checks all seven: route, method `heuristic`, confidence at least 0.80, no LLM call.
+Questions about predictive models and about what a report says are checked in
+`tests/test_prediction_scope.py` (routing only), not here, because a live answer to them depends on what
+the corpus contains. The rule is narrow: a request with only a year ("for 2027"), or with no time
+reference, is not caught, and language detection before the rule can still call an LLM. **These seven
+cases have been checked offline only; they have not been run in a live evaluation**, so the six live runs
+below describe the original 24 cases.
 
 ---
 

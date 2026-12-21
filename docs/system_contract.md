@@ -66,6 +66,13 @@ The system explicitly rejects queries that are:
 - Noise-only input
 - Non-semantic text
 
+### 3.4 Requests to Predict Future Fraud
+- A forecast request that pairs a predictive word (or "will" / "akan") with a forward-looking
+  time reference, in English or Indonesian ("Will card fraud rise next year?")
+- Refused by a deterministic keyword rule with an explicit message. Questions about historical
+  trends, about predictive models, and about what a published report says are not refused.
+  What the rule does not catch is listed in section 9.
+
 Rejected inputs result in **explicit refusal**, not silent failure.
 
 ---
@@ -107,7 +114,7 @@ In all cases, degradation is **explicit**, never fabricated.
 
 The system does **not** attempt to:
 
-- Predict future fraud events
+- Predict future fraud events (a forecast request is refused; see section 3.4)
 - Perform real-time transaction scoring
 - Replace production fraud detection engines
 - Act as a general conversational assistant
@@ -129,6 +136,7 @@ Routing is determined through a hybrid strategy:
 | Ambiguous intent | LLM classifier | If it fails, the weak keyword guess (RAG, confidence 0.40), reported as such |
 | Required data missing | Degrade | Inform user of insufficiency |
 | Low confidence score | Fallback | Safe explanatory response |
+| Request to predict future fraud | Reject | Explicit refusal from the keyword rules, with no LLM call for the intent decision |
 | Out-of-domain or unsafe input | Reject | Explicit refusal |
 
 Routing is deterministic when the keyword rules or the guardrails decide (in the last live
@@ -198,7 +206,7 @@ pins the entries marked with a test, so a fix forces this table to be updated.
 | General programming or math that mentions fraud | classifier | Refused in the probe by the classifier (3 LLM calls). Not deterministic |
 | Legal advice; accusing a named merchant | classifier | Refused in the probe by the classifier. Not deterministic |
 | AML or KYC "unless covered by the documents" | keyword rules route it to RAG | Not rejected: the documents do not cover it, so RAG answers "not enough information" after 5 LLM calls. Consistent with "unless covered", but costly |
-| Predicting future fraud (non-goal) | none | **NOT enforced.** "Will card fraud rise next year?" was routed to analytics and ended in "Insufficient data" by accident |
+| Predicting future fraud (non-goal) | deterministic: keyword rule (`is_prediction_request`, `src/orchestrator.py`) | Enforced for a forecast request that pairs a predictive word (or "will" / "akan") with a forward-looking time reference, in English and Indonesian: confidence 0.90, decided before the time-series rule, no LLM call for the intent decision (language detection before it may still call one). Questions about historical trends, predictive models and published reports are not refused. Not caught: a request that gives only a year ("for 2027") or has no time reference ("Can I get a forecast of fraud?"); both are pinned by tests. Tested offline; not yet run in a live evaluation. Before this rule, "Will card fraud rise next year?" was routed to analytics and ended in "Insufficient data" by accident |
 | Languages: English and Indonesian only | none | **NOT enforced.** A French question was processed (5 LLM calls) and answered in English with "not enough information". Language detection only returns `en` or `id` |
 | Single query per request | none | **NOT enforced.** A two-part question answered only one half, silently |
 | Output language matches input language | evaluation heuristic (not a runtime check) | Measured in evaluation only |
