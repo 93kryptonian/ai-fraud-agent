@@ -115,7 +115,7 @@ def test_the_ledger_admits_what_the_prediction_rule_does_not_catch():
     row = next(r for r in _ledger_rows() if r[0].startswith("Predicting future fraud"))
     assert row[1].lower().startswith("deterministic")
     assert "NOT enforced" not in row[2]
-    for admitted in ("year", "no time reference", "language detection"):
+    for admitted in ("year", "no time reference", "language detection", "Not caught", "Refused by mistake"):
         assert admitted in row[2], f"the ledger row must still say: {admitted}"
 
 

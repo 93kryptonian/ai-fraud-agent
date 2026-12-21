@@ -67,11 +67,16 @@ The system explicitly rejects queries that are:
 - Non-semantic text
 
 ### 3.4 Requests to Predict Future Fraud
-- A forecast request that pairs a predictive word (or "will" / "akan") with a forward-looking
-  time reference, in English or Indonesian ("Will card fraud rise next year?")
-- Refused by a deterministic keyword rule with an explicit message. Questions about historical
-  trends, about predictive models, and about what a published report says are not refused.
-  What the rule does not catch is listed in section 9.
+- A request to predict, with a forward-looking time reference, in English or Indonesian: a command
+  ("Predict the monthly fraud rate for next quarter"), a request for the predicted value ("Berapa
+  prediksi fraud tahun depan?") or a question about how a fraud measure will move ("Will card fraud
+  rise next year?")
+- Refused by a deterministic keyword rule with an explicit message. The rule reads the role a
+  predictive word plays, not whether it is present, so questions about historical trends, about
+  how prediction works ("How do predictive fraud models work?"), about how something is calculated
+  or what the system will show ("Will the dashboard show next month's fraud rate?"), and about
+  what a published report says are not refused. What the rule misses, and what it still refuses
+  by mistake, is listed in section 9.
 
 Rejected inputs result in **explicit refusal**, not silent failure.
 
@@ -206,7 +211,7 @@ pins the entries marked with a test, so a fix forces this table to be updated.
 | General programming or math that mentions fraud | classifier | Refused in the probe by the classifier (3 LLM calls). Not deterministic |
 | Legal advice; accusing a named merchant | classifier | Refused in the probe by the classifier. Not deterministic |
 | AML or KYC "unless covered by the documents" | keyword rules route it to RAG | Not rejected: the documents do not cover it, so RAG answers "not enough information" after 5 LLM calls. Consistent with "unless covered", but costly |
-| Predicting future fraud (non-goal) | deterministic: keyword rule (`is_prediction_request`, `src/orchestrator.py`) | Enforced for a forecast request that pairs a predictive word (or "will" / "akan") with a forward-looking time reference, in English and Indonesian: confidence 0.90, decided before the time-series rule, no LLM call for the intent decision (language detection before it may still call one). Questions about historical trends, predictive models and published reports are not refused. Not caught: a request that gives only a year ("for 2027") or has no time reference ("Can I get a forecast of fraud?"); both are pinned by tests. Tested offline; not yet run in a live evaluation. Before this rule, "Will card fraud rise next year?" was routed to analytics and ended in "Insufficient data" by accident |
+| Predicting future fraud (non-goal) | deterministic: keyword rule (`is_prediction_request`, `src/orchestrator.py`) | Enforced for a request to predict that has a forward-looking time reference, in English and Indonesian, in one of three forms: a command ("Predict ...", "Can you forecast ...", "Perkirakan ..."), a request for the predicted value ("What is the forecast for ...", "Berapa prediksi ...") or a movement question ("Will card fraud rise ..."). Confidence 0.90, decided before the time-series rule, no LLM call for the intent decision (language detection before it may still call one). A command is not overridden by a document phrase ("Predict fraud next year according to the data" is refused); the value and movement forms keep the exemption for questions about a published report. Questions about historical trends, how prediction works, how something is calculated, what the system will show, and what a report says are not refused. **Not caught** (each pinned by a test): a request that gives only a year ("for 2027") or has no time reference ("Can I get a forecast of fraud?"); "What will the fraud rate be in the future?"; a movement question under a document phrase ("Will card fraud rise next year, according to the data?"). **Refused by mistake** (each pinned by a test): a sentence that starts with a predictive noun ("Forecast methodology for next year?" reads as a command) and a feature question that uses a direction verb and a fraud word ("Will the fraud dashboard grow next month?"). Keyword matching cannot tell these apart from real requests; the rule accepts a miss to avoid a false refusal in the common cases. Tested offline; not yet run in a live evaluation. Before this rule, "Will card fraud rise next year?" was routed to analytics and ended in "Insufficient data" by accident |
 | Languages: English and Indonesian only | none | **NOT enforced.** A French question was processed (5 LLM calls) and answered in English with "not enough information". Language detection only returns `en` or `id` |
 | Single query per request | none | **NOT enforced.** A two-part question answered only one half, silently |
 | Output language matches input language | evaluation heuristic (not a runtime check) | Measured in evaluation only |

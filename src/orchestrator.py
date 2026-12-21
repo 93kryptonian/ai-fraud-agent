@@ -103,18 +103,46 @@ _EXPLAIN_RE = re.compile(
 
 
 # Predicting future fraud is a non-goal of the system contract (docs/system_contract.md).
-# A forecast request is a predictive word, or a future-tense "will"/"akan", TOGETHER WITH a
-# forward-looking time reference. Both are required: "how do fraud models predict card fraud?"
-# (about the method) and "the next day after a chargeback" (a historical question) are not forecasts.
-# It is a keyword rule, so it is deterministic and narrow: a request with only a year ("for 2027")
-# or with no time reference at all is not caught (see the enforcement ledger).
-_PREDICTIVE_RE = re.compile(
-    r"\b(?:predict(?:s|ed|ion|ions|ing)?|forecast(?:s|ed|ing)?|"
-    r"prediksi|memprediksi|diprediksi|perkiraan|memperkirakan|perkirakan|"
-    r"ramalan|ramalkan|meramalkan|proyeksi)\b",
+#
+# A predictive word near a future word is NOT enough: "How will the fraud rate be calculated next year?",
+# "Will the dashboard show next month's fraud rate?" and "What is the forecast methodology for fraud in
+# the future?" contain both and are not requests to predict anything. What makes a request a forecast
+# request is the ROLE the word plays, so the rule recognises three request frames, each with a
+# forward-looking time reference (without one the question is not about the future):
+#
+#   command   the predictive verb IS the request: "Predict ...", "Can you forecast ...", "Perkirakan ..."
+#   value     the user asks for the prediction itself: "What is the forecast for ...", "Berapa prediksi ..."
+#   movement  will / akan + a direction verb + a fraud word: "Will card fraud rise ..."
+#
+# The same words in any other role (a method, a feature, a concept) are not a request. It is still a
+# keyword rule: deterministic, narrow, and it prefers a miss (the request is then routed as it was before
+# the rule) to a false refusal. What it misses and what it still refuses by mistake are listed in the
+# enforcement ledger (docs/system_contract.md, section 9).
+_REQUEST_PREFIX = (
+    r"(?:(?:please|kindly)\s+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?|"
+    r"i\s+(?:want|need)\s+you\s+to\s+|help\s+me\s+|"
+    r"(?:tolong|coba|mohon|silakan|bisa(?:kah)?|dapat(?:kah)?|mampu(?:kah)?)\s+"
+    r"(?:(?:anda|kamu|kau)\s+)?(?:(?:tolong|coba)\s+)?)*"
+)
+_FORECAST_COMMAND_RE = re.compile(
+    r"(?:^|[.?!;,])\s*" + _REQUEST_PREFIX
+    + r"(?:predict|forecast|prediksikan|prediksi|perkirakan|ramalkan|proyeksikan|"
+    r"memprediksi|memperkirakan|meramalkan|memproyeksikan)\b",
     re.I,
 )
-_FUTURE_MODAL_RE = re.compile(r"\b(?:will|akan)\b", re.I)
+_FORECAST_VALUE_RE = re.compile(
+    r"\b(?:what(?:'s|\s+is|\s+are|\s+would\s+be)|give\s+me|show\s+me|tell\s+me|provide|get|"
+    r"i\s+(?:want|need))\s+(?:(?:the|a|an|your|our)\s+)?"
+    r"(?:(?:predicted|forecasted|projected)\b|(?:prediction|forecast|projection)s?\s+(?:of|for|on|about)\b)"
+    r"|\b(?:berapa|apa|berikan|beri|tunjukkan|sebutkan)\s+(?:prediksi|perkiraan|proyeksi|ramalan)\b",
+    re.I,
+)
+_MOVEMENT = (
+    r"(?:rise|increase|go\s+up|climb|grow|surge|spike|fall|decrease|decline|drop|go\s+down|"
+    r"naik|turun|meningkat|menurun|bertambah|berkurang|melonjak)"
+)
+_FRAUD_WORD_RE = re.compile(r"\b(?:fraud\w*|chargebacks?|losses|penipuan)\b", re.I)
+_FORECAST_MOVEMENT_RE = re.compile(r"\b(?:will|akan)\b[^.?!]{0,50}?\b" + _MOVEMENT + r"\b", re.I)
 _FUTURE_REFERENCE_RE = re.compile(
     r"\b(?:next\s+(?:\d+\s+)?(?:days?|weeks?|months?|quarters?|years?)|tomorrow|upcoming|"
     r"in\s+the\s+future|future|coming\s+(?:days?|weeks?|months?|quarters?|years?)|"
@@ -143,15 +171,20 @@ def is_prediction_request(query: str) -> bool:
     True for a request to predict future fraud. The ONE definition: the intent rule and the
     refusal wording both call it, so what is rejected and what the refusal says cannot drift.
 
-    A question about what a published report says is a document question, even when it mentions
-    predictions or the future, so it is exempt (the same guard the other rules use).
+    A forward-looking time reference is always required. A COMMAND to predict is explicit, so nothing
+    overrides it: "Predict next year's fraud according to the data" is still a forecast request. The weaker
+    frames (a request for the predicted value, a movement question) are exempt when the question is about
+    what a published report says, the same guard the other rules use.
     """
+    if not _FUTURE_REFERENCE_RE.search(query):
+        return False
+    if _FORECAST_COMMAND_RE.search(query):
+        return True
     if _DOC_ENTITY_RE.search(query):
         return False
-    return bool(
-        _FUTURE_REFERENCE_RE.search(query)
-        and (_PREDICTIVE_RE.search(query) or _FUTURE_MODAL_RE.search(query))
-    )
+    if _FORECAST_VALUE_RE.search(query):
+        return True
+    return bool(_FORECAST_MOVEMENT_RE.search(query) and _FRAUD_WORD_RE.search(query))
 
 
 def reject_message(query: str, lang: str) -> str:
