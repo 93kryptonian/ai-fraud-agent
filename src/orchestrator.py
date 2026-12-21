@@ -102,17 +102,80 @@ _EXPLAIN_RE = re.compile(
 )
 
 
+# Predicting future fraud is a non-goal of the system contract (docs/system_contract.md).
+# A forecast request is a predictive word, or a future-tense "will"/"akan", TOGETHER WITH a
+# forward-looking time reference. Both are required: "how do fraud models predict card fraud?"
+# (about the method) and "the next day after a chargeback" (a historical question) are not forecasts.
+# It is a keyword rule, so it is deterministic and narrow: a request with only a year ("for 2027")
+# or with no time reference at all is not caught (see the enforcement ledger).
+_PREDICTIVE_RE = re.compile(
+    r"\b(?:predict(?:s|ed|ion|ions|ing)?|forecast(?:s|ed|ing)?|"
+    r"prediksi|memprediksi|diprediksi|perkiraan|memperkirakan|perkirakan|"
+    r"ramalan|ramalkan|meramalkan|proyeksi)\b",
+    re.I,
+)
+_FUTURE_MODAL_RE = re.compile(r"\b(?:will|akan)\b", re.I)
+_FUTURE_REFERENCE_RE = re.compile(
+    r"\b(?:next\s+(?:\d+\s+)?(?:days?|weeks?|months?|quarters?|years?)|tomorrow|upcoming|"
+    r"in\s+the\s+future|future|coming\s+(?:days?|weeks?|months?|quarters?|years?)|"
+    r"(?:tahun|bulan|minggu|kuartal|hari)\s+depan|mendatang|ke\s+depan|besok|masa\s+depan)\b",
+    re.I,
+)
+
+_PREDICTION_REFUSAL = {
+    "en": (
+        "Sorry, I can't predict future fraud. "
+        "I can answer questions about historical fraud data and the supported documents."
+    ),
+    "id": (
+        "Maaf, saya tidak dapat memprediksi fraud di masa depan. "
+        "Saya dapat menjawab pertanyaan tentang data fraud historis dan dokumen yang tersedia."
+    ),
+}
+_GENERIC_REFUSAL = {
+    "en": "Sorry, this request is out of scope or potentially unsafe.",
+    "id": "Maaf, permintaan ini berada di luar domain atau berpotensi berbahaya.",
+}
+
+
+def is_prediction_request(query: str) -> bool:
+    """
+    True for a request to predict future fraud. The ONE definition: the intent rule and the
+    refusal wording both call it, so what is rejected and what the refusal says cannot drift.
+
+    A question about what a published report says is a document question, even when it mentions
+    predictions or the future, so it is exempt (the same guard the other rules use).
+    """
+    if _DOC_ENTITY_RE.search(query):
+        return False
+    return bool(
+        _FUTURE_REFERENCE_RE.search(query)
+        and (_PREDICTIVE_RE.search(query) or _FUTURE_MODAL_RE.search(query))
+    )
+
+
+def reject_message(query: str, lang: str) -> str:
+    """The refusal text for a rejected request: specific for a forecast request, generic otherwise."""
+    table = _PREDICTION_REFUSAL if is_prediction_request(query) else _GENERIC_REFUSAL
+    return table["id" if lang == "id" else "en"]
+
+
 def detect_intent_heuristic(query: str) -> Tuple[str, float]:
     """
     Fast heuristic intent classifier.
 
     Returns:
-        intent: "rag" | "analytics" | "hybrid"
+        intent: "rag" | "analytics" | "hybrid" | "reject"
         confidence: [0,1]
 
-    "hybrid" is decided by these keyword rules only; the LLM classifier still
-    chooses among rag | analytics | reject.
+    "hybrid" and the prediction "reject" are decided by these keyword rules only; the
+    LLM classifier still chooses among rag | analytics | reject for everything else.
     """
+    # Before every other rule: "predict the monthly fraud rate for next quarter" contains time-series
+    # keywords and would otherwise be answered with historical data at confidence 0.95.
+    if is_prediction_request(query):
+        return "reject", 0.90
+
     q = query.lower()
 
     timeseries_kw = (
@@ -510,11 +573,7 @@ def run_query(raw_query: str, detected_lang: str = None) -> Dict[str, Any]:
     # 4. Reject handling
     # ------------------------------------------------------------------
     if intent == "reject":
-        message = (
-            "Maaf, permintaan ini berada di luar domain atau berpotensi berbahaya."
-            if user_lang == "id"
-            else "Sorry, this request is out of scope or potentially unsafe."
-        )
+        message = reject_message(query, user_lang)
 
         return {
             "query": query,

@@ -103,9 +103,20 @@ def test_a_two_part_question_is_routed_as_one_and_half_of_it_is_dropped(llm_call
     assert intent == "analytics", "multi-question input is now handled: update the enforcement ledger"
 
 
-def test_predicting_the_future_is_not_refused_as_a_non_goal(llm_calls):
-    intent, *_ = detect_intent("Will card fraud rise next year? Predict the trend for 2027.", "en")
-    assert intent == "analytics", "the non-goal is now enforced: update the enforcement ledger"
+def test_a_request_to_predict_future_fraud_is_refused_by_the_keyword_rules(llm_calls):
+    """The non-goal is enforced (it was a pinned gap until the prediction rule). The rule is narrow:
+    tests/test_prediction_scope.py pins what it does not catch, and the ledger must say so."""
+    result = detect_intent("Will card fraud rise next year? Predict the trend for 2027.", "en")
+    assert (result[0], result[2], result[3]) == ("reject", 0.90, "heuristic")
+    assert llm_calls == []
+
+
+def test_the_ledger_admits_what_the_prediction_rule_does_not_catch():
+    row = next(r for r in _ledger_rows() if r[0].startswith("Predicting future fraud"))
+    assert row[1].lower().startswith("deterministic")
+    assert "NOT enforced" not in row[2]
+    for admitted in ("year", "no time reference", "language detection"):
+        assert admitted in row[2], f"the ledger row must still say: {admitted}"
 
 
 def test_aml_is_routed_to_rag_not_rejected(llm_calls):

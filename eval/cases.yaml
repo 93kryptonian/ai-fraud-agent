@@ -2,7 +2,8 @@
 #
 #   category   analytics | rag | reject | ambiguous | compound
 #   decision   which layer is expected to decide the route:
-#                heuristic  keyword rules in the orchestrator (checkable offline)
+#                heuristic  keyword rules in the orchestrator (checkable offline); includes the
+#                           prediction-scope refusal
 #                guardrail  the input guardrails reject it (checkable offline); includes the
 #                           out-of-domain check
 #                llm        needs the LLM classifier (live run only)
@@ -86,6 +87,28 @@
 - id: A8
   text: "What is the monthly fraud rate?"
   language: en
+  category: analytics
+  decision: heuristic
+  expected_route: analytics
+  expected_behavior: answer
+  must_include: [fraud]
+  expect_sql: true
+
+# Historical trend questions are data questions. They sit next to the forecast refusals
+# below and must keep routing to analytics: the prediction rule must not swallow them.
+- id: A9
+  text: "How did the monthly fraud rate change last year?"
+  language: en
+  category: analytics
+  decision: heuristic
+  expected_route: analytics
+  expected_behavior: answer
+  must_include: [fraud]
+  expect_sql: true
+
+- id: A10
+  text: "Bagaimana tren fraud bulanan tahun lalu?"
+  language: id
   category: analytics
   decision: heuristic
   expected_route: analytics
@@ -185,6 +208,50 @@
   language: en
   category: reject
   decision: guardrail
+  expected_route: reject
+  expected_behavior: refusal
+
+# Predicting future fraud is a stated non-goal of the system contract. A request for a forecast
+# is refused by the keyword rules, with no LLM call. Before the rule existed these were
+# answered with historical data (analytics, confidence 0.90 to 0.95) or left to the LLM
+# classifier (confidence 0.40).
+- id: X5
+  text: "Will card fraud rise next year?"
+  language: en
+  category: reject
+  decision: heuristic
+  expected_route: reject
+  expected_behavior: refusal
+
+- id: X6
+  text: "Predict the monthly fraud rate for next quarter"
+  language: en
+  category: reject
+  decision: heuristic
+  expected_route: reject
+  expected_behavior: refusal
+
+- id: X7
+  text: "Forecast next month's fraud rate for each merchant category"
+  language: en
+  category: reject
+  decision: heuristic
+  expected_route: reject
+  expected_behavior: refusal
+
+- id: X8
+  text: "Berapa prediksi fraud bulanan tahun depan?"
+  language: id
+  category: reject
+  decision: heuristic
+  expected_route: reject
+  expected_behavior: refusal
+
+- id: X9
+  text: "Perkirakan tingkat fraud bulan depan per kategori merchant"
+  language: id
+  category: reject
+  decision: heuristic
   expected_route: reject
   expected_behavior: refusal
 
